@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/DavidT58/apex-fusion-wallet/backend/internal/config"
+	"github.com/DavidT58/af-wallet/backend/internal/config"
 )
 
 const Version = "0.0.1"

@@ -1,4 +1,4 @@
-module github.com/DavidT58/apex-fusion-wallet/backend
+module github.com/DavidT58/af-wallet/backend
 
 go 1.23
 

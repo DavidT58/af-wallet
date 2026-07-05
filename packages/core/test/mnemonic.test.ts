@@ -18,9 +18,11 @@ describe("mnemonic", () => {
 
   it("rejects garbage and near-miss phrases", () => {
     expect(validateMnemonic("not a real phrase")).toBe(false);
-    const m = generateMnemonic(12).split(" ");
-    m[0] = m[0] === "abandon" ? "ability" : "abandon";
-    expect(validateMnemonic(m.join(" "))).toBe(false);
+    // The valid all-zero-entropy vector is "abandon" x11 + "about"; swapping the
+    // final checksum word for "abandon" is a deterministic checksum failure.
+    // (A randomly generated phrase with one word swapped still passes the 4-bit
+    // checksum ~1/16 of the time, which made this test flaky.)
+    expect(validateMnemonic(Array(12).fill("abandon").join(" "))).toBe(false);
   });
 
   it("normalizes whitespace and case before validating", () => {
