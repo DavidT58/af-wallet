@@ -1,0 +1,59 @@
+# walletd configuration.
+#
+# Every upstream is swappable: point these at your own Ogmios/indexer/RPC
+# deployments to self-host the full data plane. Empty URLs mean the chain
+# is configured but its upstream is not wired yet (endpoints return 503).
+
+listen: ":8080"
+
+# Origins allowed to call this backend. "*" is fine for local development;
+# lock this down to the web-app origin and the extension origin in prod.
+cors_origins: ["*"]
+
+networks:
+  testnet:
+    # TODO(verify): Skyline testnet Web API base URL
+    skyline_url: ""
+    chains:
+      prime:
+        kind: cardano
+        # TODO(verify): Prime testnet Ogmios/indexer/submit URLs
+        ogmios_url: ""
+        indexer_url: ""
+        submit_url: ""
+      vector:
+        kind: cardano
+        ogmios_url: "https://ogmios.vector.testnet.apexfusion.org"
+        indexer_url: "https://koios.vector.testnet.apexfusion.org"
+        submit_url: "https://submit.vector.testnet.apexfusion.org/api/submit/tx"
+      nexus:
+        kind: evm
+        rpc_url: "https://rpc.nexus.testnet.apexfusion.org" # chainId 9070
+      base:
+        kind: evm
+        rpc_url: "https://sepolia.base.org"
+
+  mainnet:
+    # TODO(verify): Skyline mainnet Web API base URL
+    skyline_url: ""
+    chains:
+      prime:
+        kind: cardano
+        # TODO(verify): Prime mainnet Ogmios/indexer/submit URLs
+        ogmios_url: ""
+        indexer_url: ""
+        submit_url: ""
+      vector:
+        kind: cardano
+        ogmios_url: "https://ogmios.vector.mainnet.apexfusion.org"
+        # Blockfrost-compatible RYO instance: no /api/v0 prefix, no project_id.
+        # NOTE: its /epochs/{n} start_time/end_time fields are wrong (computed
+        # with Cardano's 5-day epoch length) — use first/last_block_time.
+        indexer_url: "https://blockfrost.vector.mainnet.apexfusion.org"
+        submit_url: ""
+      nexus:
+        kind: evm
+        rpc_url: "https://rpc.nexus.mainnet.apexfusion.org" # chainId 9069
+      base:
+        kind: evm
+        rpc_url: "https://mainnet.base.org"

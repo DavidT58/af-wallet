@@ -1,0 +1,15 @@
+{
+  "name": "apex-fusion-wallet",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Open-source wallet for the Apex Fusion ecosystem (Prime, Vector, Nexus, Base) with native Skyline bridging",
+  "license": "MIT",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "dev:web": "pnpm --filter @afw/web dev",
+    "dev:ext": "pnpm --filter @afw/extension dev"
+  }
+}
