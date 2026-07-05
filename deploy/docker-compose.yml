@@ -1,0 +1,40 @@
+# af-wallet backend (walletd) behind an existing Traefik v2 instance.
+#
+# Assumptions (matching the operator's existing convention on this box):
+#   * an external docker network `traefik-net` already exists and Traefik is
+#     attached to it,
+#   * Traefik has an entrypoint named `web` on port 80,
+#   * Cloudflare terminates TLS at the edge and proxies HTTP to the box.
+#
+# Before first start:  cp config.prod.example.yaml config.yaml  (then edit).
+# Replace wallet-api.apexfusion.org with the real API hostname.
+
+services:
+  walletd:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: af-wallet/walletd:latest
+    restart: unless-stopped
+    volumes:
+      - ./config.yaml:/etc/walletd/config.yaml:ro
+    networks:
+      - traefik-net
+    healthcheck:
+      # busybox wget from the alpine runtime image; walletd serves GET /healthz.
+      # 8080 must match `listen:` in config.yaml.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.walletd.rule=Host(`wallet-api.apexfusion.org`)"
+      - "traefik.http.routers.walletd.entrypoints=web"
+      # Must match `listen:` in config.yaml.
+      - "traefik.http.services.walletd.loadbalancer.server.port=8080"
+
+networks:
+  traefik-net:
+    external: true

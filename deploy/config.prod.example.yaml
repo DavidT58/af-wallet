@@ -1,0 +1,87 @@
+# walletd production configuration.
+#
+# Copy to deploy/config.yaml (mounted read-only into the container at
+# /etc/walletd/config.yaml) and adjust the placeholders below.
+#
+# Every upstream is swappable: point these at your own Ogmios/indexer/RPC
+# deployments to self-host the full data plane. Empty URLs mean the chain
+# is configured but its upstream is not wired yet (endpoints return 503,
+# history endpoints 501).
+
+# The compose healthcheck and the Traefik service-port label both assume 8080;
+# change all three together if you change this.
+listen: ":8080"
+
+# Origins allowed to call this backend. Locked down for production:
+#   * the web app origin (no path, no trailing slash);
+#   * the browser-extension origin, which has the form
+#       chrome-extension://<EXTENSION_ID>
+#     where <EXTENSION_ID> is the extension's 32-character lowercase-letter id.
+#     You only know the final id after the first Chrome Web Store upload
+#     (it is then stable across updates). During development, use the id
+#     shown for the unpacked extension at chrome://extensions instead —
+#     note that the unpacked id differs from the store id unless you pin
+#     a "key" in the manifest.
+cors_origins:
+  - "https://wallet.apexfusion.org"
+  - "chrome-extension://<EXTENSION_ID>"
+
+prices:
+  coingecko_url: "https://api.coingecko.com"
+  apex_id: "apex-4" # AP3X (verified CoinGecko id)
+  eth_id: "ethereum"
+  cache_seconds: 60
+
+networks:
+  testnet:
+    # TODO(verify): Skyline testnet Web API base URL — not discoverable
+    # from the public bundle.
+    skyline_url: ""
+    chains:
+      prime:
+        kind: cardano
+        # TODO(verify): Prime testnet Ogmios/indexer/submit URLs
+        ogmios_url: ""
+        indexer_url: ""
+        submit_url: ""
+      vector:
+        kind: cardano
+        ogmios_url: "https://ogmios.vector.testnet.apexfusion.org"
+        indexer_kind: koios
+        indexer_url: "https://koios.vector.testnet.apexfusion.org"
+        submit_url: "https://submit.vector.testnet.apexfusion.org/api/submit/tx"
+      nexus:
+        kind: evm
+        rpc_url: "https://rpc.nexus.testnet.apexfusion.org" # chainId 9070
+        explorer_api_url: "https://explorer.nexus.testnet.apexfusion.org/api"
+      base:
+        kind: evm
+        rpc_url: "https://sepolia.base.org"
+        explorer_api_url: "https://base-sepolia.blockscout.com/api"
+
+  mainnet:
+    skyline_url: "https://web-api.mainnet.skylinebridge.tech"
+    chains:
+      prime:
+        kind: cardano
+        # TODO(verify): Prime mainnet Ogmios/indexer/submit URLs
+        ogmios_url: ""
+        indexer_url: ""
+        submit_url: ""
+      vector:
+        kind: cardano
+        ogmios_url: "https://ogmios.vector.mainnet.apexfusion.org"
+        # Blockfrost-compatible RYO instance: no /api/v0 prefix, no project_id.
+        # NOTE: its /epochs/{n} start_time/end_time fields are wrong (computed
+        # with Cardano's 5-day epoch length) — use first/last_block_time.
+        indexer_kind: blockfrost
+        indexer_url: "https://blockfrost.vector.mainnet.apexfusion.org"
+        submit_url: ""
+      nexus:
+        kind: evm
+        rpc_url: "https://rpc.nexus.mainnet.apexfusion.org" # chainId 9069
+        explorer_api_url: "https://explorer.nexus.mainnet.apexfusion.org/api"
+      base:
+        kind: evm
+        rpc_url: "https://mainnet.base.org"
+        explorer_api_url: "https://base.blockscout.com/api"

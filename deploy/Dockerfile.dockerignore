@@ -1,0 +1,6 @@
+# BuildKit per-Dockerfile ignore file (used because the build context is the
+# repo root, which contains ~430 MB of node_modules the Go build never needs).
+# Everything is excluded except the backend module.
+*
+!backend
+backend/**/*_test.go
