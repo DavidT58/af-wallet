@@ -9,5 +9,5 @@ coverage/
 !.env.example
 backend/walletd
 backend/config.yaml
-backend/.go/
+**/.go/
 .DS_Store

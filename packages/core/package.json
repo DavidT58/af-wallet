@@ -1,5 +1,5 @@
 {
-  "name": "@afw/core",
+  "name": "@af-wallet/core",
   "version": "0.0.1",
   "private": true,
   "type": "module",

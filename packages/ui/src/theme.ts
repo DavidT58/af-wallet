@@ -1,4 +1,4 @@
-import type { ChainId } from "@afw/core";
+import type { ChainId } from "@af-wallet/core";
 
 export const chainColors: Record<ChainId, string> = {
   prime: "#2f6fed",

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ALL_CHAIN_IDS, BackendClient } from "@afw/core";
+import { ALL_CHAIN_IDS, BackendClient } from "@af-wallet/core";
 import { AppShell } from "./AppShell";
 import { ChainBadge } from "./ChainBadge";
 import { colors } from "./theme";

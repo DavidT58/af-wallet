@@ -10,10 +10,10 @@ importers:
 
   apps/extension:
     dependencies:
-      '@afw/core':
+      '@af-wallet/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@afw/ui':
+      '@af-wallet/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       react:
@@ -44,10 +44,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@afw/core':
+      '@af-wallet/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@afw/ui':
+      '@af-wallet/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       react:
@@ -100,7 +100,7 @@ importers:
 
   packages/ui:
     dependencies:
-      '@afw/core':
+      '@af-wallet/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:

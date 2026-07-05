@@ -1,4 +1,4 @@
-import { chainInfo, type ChainId } from "@afw/core";
+import { chainInfo, type ChainId } from "@af-wallet/core";
 import { chainColors } from "./theme";
 
 export function ChainBadge({ chain }: { chain: ChainId }) {

@@ -1,5 +1,5 @@
 {
-  "name": "@afw/web",
+  "name": "@af-wallet/web",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -10,8 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@afw/core": "workspace:*",
-    "@afw/ui": "workspace:*",
+    "@af-wallet/core": "workspace:*",
+    "@af-wallet/ui": "workspace:*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

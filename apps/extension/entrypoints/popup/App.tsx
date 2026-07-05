@@ -1,4 +1,4 @@
-import { WalletHome } from "@afw/ui";
+import { WalletHome } from "@af-wallet/ui";
 
 const DEFAULT_BACKEND_URL = "http://localhost:8080";
 
