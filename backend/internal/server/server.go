@@ -3,17 +3,15 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/DavidT58/af-wallet/backend/internal/config"
+	"github.com/DavidT58/af-wallet/backend/internal/upstream"
 )
 
 const Version = "0.0.1"
@@ -21,17 +19,38 @@ const Version = "0.0.1"
 type Server struct {
 	cfg    *config.Config
 	client *http.Client
+	prices *upstream.CoinGecko
 	mux    *http.ServeMux
 }
 
 func New(cfg *config.Config) *Server {
+	client := &http.Client{Timeout: 15 * time.Second}
 	s := &Server{
 		cfg:    cfg,
-		client: &http.Client{Timeout: 15 * time.Second},
-		mux:    http.NewServeMux(),
+		client: client,
+		prices: &upstream.CoinGecko{
+			URL:    cfg.Prices.CoinGeckoURL,
+			ApexID: cfg.Prices.ApexID,
+			EthID:  cfg.Prices.EthID,
+			TTL:    time.Duration(cfg.Prices.CacheSeconds) * time.Second,
+			Client: client,
+		},
+		mux: http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
-	s.mux.HandleFunc("GET /v1/chains/{network}/{chain}/tip", s.handleTip)
+	s.mux.HandleFunc("GET /v1/prices", s.handlePrices)
+	// Chain routes live under /v1/chains/{network}/{chain}/... — a bare
+	// /v1/{network}/... would conflict with /v1/bridge/{network}/ in ServeMux.
+	chains := "/v1/chains/{network}/{chain}"
+	s.mux.HandleFunc("GET "+chains+"/tip", s.handleTip)
+	s.mux.HandleFunc("GET "+chains+"/params", s.handleParams)
+	s.mux.HandleFunc("GET "+chains+"/tx/{hash}", s.handleTx)
+	s.mux.HandleFunc("GET "+chains+"/address/{address}/balance", s.handleBalance)
+	s.mux.HandleFunc("GET "+chains+"/address/{address}/utxos", s.handleUTXOs)
+	s.mux.HandleFunc("GET "+chains+"/address/{address}/txs", s.handleAddressTxs)
+	s.mux.HandleFunc("POST "+chains+"/submit", s.handleSubmit)
+	s.mux.HandleFunc("POST "+chains+"/evaluate", s.handleEvaluate)
+	s.mux.HandleFunc("POST "+chains+"/rpc", s.handleRPC)
 	s.mux.HandleFunc("/v1/bridge/{network}/", s.handleBridgeProxy)
 	return s
 }
@@ -44,83 +63,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": Version})
 }
 
-type tipResponse struct {
-	Chain   string `json:"chain"`
-	Network string `json:"network"`
-	// Block height for EVM chains, absolute slot for Cardano-style chains.
-	Height uint64 `json:"height"`
-	Hash   string `json:"hash,omitempty"`
-}
-
-func (s *Server) handleTip(w http.ResponseWriter, r *http.Request) {
-	network, chain := r.PathValue("network"), r.PathValue("chain")
-	cc, ok := s.cfg.Chain(network, chain)
-	if !ok {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("unknown chain %s/%s", network, chain))
-		return
-	}
-
-	var (
-		tip tipResponse
-		err error
-	)
-	switch cc.Kind {
-	case config.KindCardano:
-		tip, err = s.cardanoTip(cc)
-	case config.KindEVM:
-		tip, err = s.evmTip(cc)
-	}
+func (s *Server) handlePrices(w http.ResponseWriter, _ *http.Request) {
+	prices, err := s.prices.Prices()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	tip.Chain, tip.Network = chain, network
-	writeJSON(w, http.StatusOK, tip)
-}
-
-func (s *Server) cardanoTip(cc config.ChainConfig) (tipResponse, error) {
-	if cc.OgmiosURL == "" {
-		return tipResponse{}, errUpstreamUnconfigured
-	}
-	body := `{"jsonrpc":"2.0","method":"queryNetwork/tip","id":1}`
-	resp, err := s.client.Post(cc.OgmiosURL, "application/json", strings.NewReader(body))
-	if err != nil {
-		return tipResponse{}, fmt.Errorf("ogmios: %w", err)
-	}
-	defer resp.Body.Close()
-	var out struct {
-		Result struct {
-			Slot uint64 `json:"slot"`
-			ID   string `json:"id"`
-		} `json:"result"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return tipResponse{}, fmt.Errorf("ogmios decode: %w", err)
-	}
-	return tipResponse{Height: out.Result.Slot, Hash: out.Result.ID}, nil
-}
-
-func (s *Server) evmTip(cc config.ChainConfig) (tipResponse, error) {
-	if cc.RPCURL == "" {
-		return tipResponse{}, errUpstreamUnconfigured
-	}
-	body := `{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}`
-	resp, err := s.client.Post(cc.RPCURL, "application/json", strings.NewReader(body))
-	if err != nil {
-		return tipResponse{}, fmt.Errorf("rpc: %w", err)
-	}
-	defer resp.Body.Close()
-	var out struct {
-		Result string `json:"result"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return tipResponse{}, fmt.Errorf("rpc decode: %w", err)
-	}
-	height, err := strconv.ParseUint(strings.TrimPrefix(out.Result, "0x"), 16, 64)
-	if err != nil {
-		return tipResponse{}, fmt.Errorf("rpc block number %q: %w", out.Result, err)
-	}
-	return tipResponse{Height: height}, nil
+	writeJSON(w, http.StatusOK, prices)
 }
 
 // handleBridgeProxy forwards /v1/bridge/{network}/<rest> to the configured
