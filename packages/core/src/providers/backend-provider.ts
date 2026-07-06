@@ -40,6 +40,28 @@ interface LovelaceBox {
   ada: { lovelace: number };
 }
 
+/** The subset of the Blockfrost /epochs/latest/parameters response we map. */
+interface BlockfrostProtocolParameters {
+  min_fee_a: number;
+  min_fee_b: number;
+  max_tx_size: number;
+  max_val_size?: string | number;
+  key_deposit: string;
+  pool_deposit: string;
+  coins_per_utxo_size: string;
+  price_mem: number;
+  price_step: number;
+  max_tx_ex_mem: string;
+  max_tx_ex_steps: string;
+  collateral_percent?: number;
+  max_collateral_inputs?: number;
+  drep_deposit?: string;
+  gov_action_deposit?: string;
+  min_fee_ref_script_cost_per_byte?: number | string;
+  /** Values are index-keyed objects ({"0": n, ...}) or plain arrays. */
+  cost_models?: Record<string, number[] | Record<string, number>>;
+}
+
 /** Ogmios evaluateTransaction result entry (returned verbatim by the backend). */
 interface OgmiosEvalItem {
   validator: { index: number; purpose: string };
@@ -57,12 +79,17 @@ export class BackendProvider implements Provider {
 
   async getProtocolParameters(): Promise<ProtocolParameters> {
     const params = await this.backend.params(this.network, this.chain);
-    if (!params.cardano) {
-      throw new Error(`no cardano protocol parameters for chain ${this.chain}`);
+    if (params.cardanoBf) {
+      return blockfrostToProtocolParameters(
+        params.cardanoBf as unknown as BlockfrostProtocolParameters,
+      );
     }
-    return ogmiosToProtocolParameters(
-      params.cardano as unknown as OgmiosProtocolParameters,
-    );
+    if (params.cardano) {
+      return ogmiosToProtocolParameters(
+        params.cardano as unknown as OgmiosProtocolParameters,
+      );
+    }
+    throw new Error(`no cardano protocol parameters for chain ${this.chain}`);
   }
 
   async getUtxos(addressOrCredential: string | Credential): Promise<UTxO[]> {
@@ -159,6 +186,51 @@ export function ogmiosToProtocolParameters(
       PlutusV3: costModels["plutus:v3"] ?? [],
     },
   };
+}
+
+/**
+ * Map a verbatim Blockfrost /epochs/latest/parameters result to Lucid's
+ * shape. price_mem/price_step arrive as decimal numbers, which is exactly
+ * what Lucid's ProtocolParameters wants.
+ */
+export function blockfrostToProtocolParameters(
+  raw: BlockfrostProtocolParameters,
+): ProtocolParameters {
+  const models = raw.cost_models ?? {};
+  return {
+    minFeeA: raw.min_fee_a,
+    minFeeB: raw.min_fee_b,
+    maxTxSize: raw.max_tx_size,
+    maxValSize: Number(raw.max_val_size ?? 5000),
+    keyDeposit: BigInt(raw.key_deposit),
+    poolDeposit: BigInt(raw.pool_deposit),
+    drepDeposit: BigInt(raw.drep_deposit ?? 0),
+    govActionDeposit: BigInt(raw.gov_action_deposit ?? 0),
+    priceMem: Number(raw.price_mem),
+    priceStep: Number(raw.price_step),
+    maxTxExMem: BigInt(raw.max_tx_ex_mem),
+    maxTxExSteps: BigInt(raw.max_tx_ex_steps),
+    coinsPerUtxoByte: BigInt(raw.coins_per_utxo_size),
+    collateralPercentage: raw.collateral_percent ?? 150,
+    maxCollateralInputs: raw.max_collateral_inputs ?? 3,
+    minFeeRefScriptCostPerByte: Number(raw.min_fee_ref_script_cost_per_byte ?? 0),
+    costModels: {
+      PlutusV1: costModelArray(models["PlutusV1"]),
+      PlutusV2: costModelArray(models["PlutusV2"]),
+      PlutusV3: costModelArray(models["PlutusV3"]),
+    },
+  };
+}
+
+/** Blockfrost cost models are index-keyed objects ({"0": n, ...}) or arrays. */
+function costModelArray(
+  model: number[] | Record<string, number> | undefined,
+): number[] {
+  if (!model) return [];
+  if (Array.isArray(model)) return model;
+  return Object.keys(model)
+    .sort((a, b) => Number(a) - Number(b))
+    .map((k) => model[k]!);
 }
 
 /** Parse an Ogmios ratio like "577/10000" to a number. */

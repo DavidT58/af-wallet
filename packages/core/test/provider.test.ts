@@ -3,9 +3,11 @@ import { BackendClient, type BackendUtxo } from "../src/api/backend";
 import {
   BackendProvider,
   backendUtxoToLucid,
+  blockfrostToProtocolParameters,
   ogmiosToProtocolParameters,
 } from "../src/providers/backend-provider";
 import ogmiosParams from "./fixtures/ogmios-params.json";
+import blockfrostParams from "./fixtures/blockfrost-params.json";
 
 const POLICY = "1f7a58a1aa1e6b047a42109ade331ce26c9c2cce027d043ff264fb1f";
 const NAME_HEX = "474f4c44"; // "GOLD"
@@ -92,6 +94,58 @@ describe("protocol parameter mapping (real Ogmios fixture)", () => {
     const pp = ogmiosToProtocolParameters(pruned as never);
     expect(pp.drepDeposit).toBe(0n);
     expect(pp.govActionDeposit).toBe(0n);
+  });
+});
+
+describe("protocol parameter mapping (real Blockfrost fixture, Prime testnet)", () => {
+  it("maps the verbatim Blockfrost result to Lucid's ProtocolParameters", async () => {
+    stubFetch({
+      "/v1/chains/testnet/vector/params": { cardanoBf: blockfrostParams },
+    });
+    const pp = await makeProvider().getProtocolParameters();
+
+    expect(pp.minFeeA).toBe(47);
+    expect(pp.minFeeB).toBe(158298);
+    expect(pp.maxTxSize).toBe(16384);
+    expect(pp.maxValSize).toBe(5000); // "5000" string in the fixture
+    expect(pp.keyDeposit).toBe(0n);
+    expect(pp.poolDeposit).toBe(0n);
+    expect(pp.coinsPerUtxoByte).toBe(4310n);
+    expect(pp.priceMem).toBeCloseTo(5.77, 10);
+    expect(pp.priceStep).toBeCloseTo(0.00721, 10);
+    expect(pp.maxTxExMem).toBe(16000000n);
+    expect(pp.maxTxExSteps).toBe(10000000000n);
+    expect(pp.collateralPercentage).toBe(150);
+    expect(pp.maxCollateralInputs).toBe(3);
+    // Pre-Conway chain: no drep/govAction deposits or ref-script fee yet.
+    expect(pp.drepDeposit).toBe(0n);
+    expect(pp.govActionDeposit).toBe(0n);
+    expect(pp.minFeeRefScriptCostPerByte).toBe(0);
+  });
+
+  it("converts index-keyed cost model objects to ordered arrays", () => {
+    const pp = blockfrostToProtocolParameters(blockfrostParams as never);
+    expect(pp.costModels.PlutusV1).toHaveLength(166);
+    expect(pp.costModels.PlutusV1[0]).toBe(197209);
+    expect(pp.costModels.PlutusV1[14]).toBe(2477736); // numeric, not lexicographic, key order
+    expect(pp.costModels.PlutusV1[165]).toBe(1);
+    expect(pp.costModels.PlutusV2).toHaveLength(175);
+    expect(pp.costModels.PlutusV3).toEqual([]); // absent on this chain
+  });
+
+  it("prefers cardanoBf when both keys are present and errors when neither is", async () => {
+    stubFetch({
+      "/v1/chains/testnet/vector/params": {
+        cardano: ogmiosParams,
+        cardanoBf: blockfrostParams,
+      },
+    });
+    expect((await makeProvider().getProtocolParameters()).minFeeA).toBe(47);
+
+    stubFetch({ "/v1/chains/testnet/vector/params": {} });
+    await expect(makeProvider().getProtocolParameters()).rejects.toThrow(
+      /no cardano protocol parameters/,
+    );
   });
 });
 

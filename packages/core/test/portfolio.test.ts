@@ -13,6 +13,8 @@ const ACCOUNT: Account = {
   name: "Account 1",
   cardanoAddress: "addr1qxexample",
   rewardAddress: null,
+  cardanoTestnetAddress: "addr_test1qxexample",
+  testnetRewardAddress: null,
   evmAddress: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
 };
 
@@ -63,6 +65,45 @@ describe("fetchPortfolio", () => {
     expect(entries[1]!.assets).toEqual([{ unit: "aa.bb", quantity: 7n }]);
     expect(entries[2]).toMatchObject({ chain: "nexus", native: 10n ** 18n });
     expect(entries[3]).toMatchObject({ chain: "base", native: 5n * 10n ** 17n });
+  });
+
+  it("on testnet, prime queries the addr_test1 address and vector the addr1 one", async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        seen.push(String(input));
+        return new Response(JSON.stringify({ native: "0", assets: [] }));
+      }),
+    );
+
+    await fetchPortfolio(new BackendClient("http://backend"), "testnet", ACCOUNT);
+
+    expect(seen.find((u) => u.includes("/prime/"))).toContain(
+      ACCOUNT.cardanoTestnetAddress,
+    );
+    expect(seen.find((u) => u.includes("/vector/"))).toContain(
+      `/${ACCOUNT.cardanoAddress}/`,
+    );
+  });
+
+  it("degrades a legacy account without a testnet address to an error entry on prime", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ native: "0", assets: [] })),
+      ),
+    );
+    const legacy = { ...ACCOUNT, cardanoTestnetAddress: undefined };
+
+    const entries = await fetchPortfolio(
+      new BackendClient("http://backend"),
+      "testnet",
+      legacy as unknown as Account,
+    );
+    expect(entries[0]).toMatchObject({ chain: "prime", native: null });
+    expect(entries[0]!.error).toMatch(/no testnet address/);
+    expect(entries[1]).toMatchObject({ chain: "vector", native: 0n });
   });
 });
 

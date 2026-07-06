@@ -54,12 +54,15 @@ export interface BackendUtxo {
 }
 
 /**
- * `/params` response: exactly one of the two fields is present depending
- * on the chain kind. `cardano` is the verbatim Ogmios v6
- * queryLedgerState/protocolParameters result.
+ * `/params` response: exactly one field is present depending on the chain
+ * kind and the backend's upstream. `cardano` is the verbatim Ogmios v6
+ * queryLedgerState/protocolParameters result; `cardanoBf` is the verbatim
+ * Blockfrost `/epochs/latest/parameters` result (blockfrost-only upstreams,
+ * e.g. Prime testnet).
  */
 export interface ChainParams {
   cardano?: Record<string, unknown>;
+  cardanoBf?: Record<string, unknown>;
   evm?: { chainId: number; gasPrice: string };
 }
 

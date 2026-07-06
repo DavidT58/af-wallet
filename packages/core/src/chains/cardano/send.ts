@@ -1,4 +1,5 @@
 import type { BackendClient } from "../../api/backend";
+import { cardanoNetworkFor } from "../../keys/cardano";
 import { BackendProvider } from "../../providers/backend-provider";
 import { chainInfo } from "../registry";
 import type { ChainId, Network } from "../types";
@@ -27,13 +28,21 @@ export async function sendCardano(
   if (chainInfo(chain).kind !== "cardano") {
     throw new Error(`${chain} is not a Cardano-style chain`);
   }
-  if (!to.startsWith("addr1")) {
-    throw new Error(`invalid recipient address (expected addr1...): "${to}"`);
+  // Prime testnet uses the testnet address flag; Vector (both networks)
+  // and Prime mainnet use the mainnet flag.
+  const cardanoNetwork = cardanoNetworkFor(chain, network);
+  const prefix = cardanoNetwork === "Preprod" ? "addr_test1" : "addr1";
+  if (!to.startsWith(prefix)) {
+    throw new Error(
+      `invalid recipient address for ${chainInfo(chain).name} ${network}: expected ${prefix}..., got "${to}"`,
+    );
   }
 
   const { Lucid } = await import("@lucid-evolution/lucid");
-  // Prime and Vector both use mainnet address formats.
-  const lucid = await Lucid(new BackendProvider(backend, network, chain), "Mainnet");
+  const lucid = await Lucid(
+    new BackendProvider(backend, network, chain),
+    cardanoNetwork,
+  );
   // fromSeed, not fromPrivateKey: spends from the same CIP-1852 base address
   // that deriveCardanoWallet reports.
   lucid.selectWallet.fromSeed(mnemonic, { accountIndex });
@@ -41,7 +50,10 @@ export async function sendCardano(
   const tx = await lucid
     .newTx()
     .pay.ToAddress(to, { lovelace, ...(params.assets ?? {}) })
-    .complete();
+    // Drain-the-wallet sends leave change below the min-UTxO; burn that
+    // leftover as extra fee instead of failing coin selection. The option
+    // only applies once no inputs remain to cover a valid change output.
+    .complete({ includeLeftoverLovelaceAsFee: true });
   const signed = await tx.sign.withWallet().complete();
   const txHash = await signed.submit();
   return { txHash };

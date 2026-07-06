@@ -7,6 +7,8 @@ const ACCOUNT: Account = {
   name: "Account 1",
   cardanoAddress: "addr1qxexample",
   rewardAddress: "stake1uexample",
+  cardanoTestnetAddress: "addr_test1qxexample",
+  testnetRewardAddress: "stake_test1uexample",
   evmAddress: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
 };
 
@@ -57,5 +59,30 @@ describe("WalletStore", () => {
     const store = new WalletStore(kv);
     await store.saveAccounts([ACCOUNT]);
     expect(await kv.get("afw.accounts.v1")).toContain("Account 1");
+  });
+
+  it("wipe removes accounts, settings and address book but nothing else", async () => {
+    const kv = new MemoryStorageAdapter();
+    await kv.set("afw.vault.v1", "encrypted");
+    const store = new WalletStore(kv);
+    await store.saveAccounts([ACCOUNT]);
+    await store.saveSettings({
+      backendUrl: "http://localhost:8080",
+      network: "mainnet",
+      activeAccountIndex: 0,
+    });
+    await store.addAddress({
+      label: "Alice",
+      chainKind: "cardano",
+      address: "addr1qxalice",
+    });
+
+    await store.wipe();
+
+    expect(await store.accounts()).toEqual([]);
+    expect(await store.settings()).toBeNull();
+    expect(await store.listAddresses()).toEqual([]);
+    // The vault has its own delete path; wipe must not touch it.
+    expect(await kv.get("afw.vault.v1")).toBe("encrypted");
   });
 });

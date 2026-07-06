@@ -1,6 +1,7 @@
 import type { BackendClient, ParsedAsset, UsdPrices } from "../api/backend";
 import { ALL_CHAIN_IDS, chainInfo } from "../chains/registry";
 import type { ChainId, Network } from "../chains/types";
+import { addressFor } from "../keys/cardano";
 import type { Account } from "../session/wallet-store";
 import { formatUsd } from "../utils/amount";
 
@@ -22,14 +23,10 @@ export async function fetchPortfolio(
   account: Account,
 ): Promise<PortfolioEntry[]> {
   const results = await Promise.allSettled(
-    ALL_CHAIN_IDS.map((chain) =>
-      backend.balance(
-        network,
-        chain,
-        chainInfo(chain).kind === "cardano"
-          ? account.cardanoAddress
-          : account.evmAddress,
-      ),
+    // async wrapper: a sync throw from addressFor (e.g. legacy account not
+    // yet backfilled) degrades to an error entry like any backend failure.
+    ALL_CHAIN_IDS.map(async (chain) =>
+      backend.balance(network, chain, addressFor(account, chain, network)),
     ),
   );
   return ALL_CHAIN_IDS.map((chain, i) => {

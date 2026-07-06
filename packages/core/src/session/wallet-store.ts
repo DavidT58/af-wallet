@@ -9,9 +9,16 @@ import type { StorageAdapter } from "../vault/storage";
 export interface Account {
   index: number;
   name: string;
-  /** Shared by Prime and Vector (both use the addr1 prefix). */
+  /** Mainnet-flag address (addr1): Vector both networks + Prime mainnet. */
   cardanoAddress: string;
   rewardAddress: string | null;
+  /**
+   * Testnet-flag address (addr_test1): Prime testnet only. Same keys as
+   * cardanoAddress. Accounts persisted before this field existed are
+   * backfilled by ensureAccount on unlock.
+   */
+  cardanoTestnetAddress: string;
+  testnetRewardAddress: string | null;
   /** Shared by all EVM chains. */
   evmAddress: `0x${string}`;
 }
@@ -64,6 +71,15 @@ export class WalletStore {
     const list = await this.listAddresses();
     await this.kv.set(ADDRESS_BOOK_KEY, JSON.stringify([...list, created]));
     return created;
+  }
+
+  /** Remove everything this store persists (wallet deletion / reset). */
+  async wipe(): Promise<void> {
+    await Promise.all(
+      [ACCOUNTS_KEY, SETTINGS_KEY, ADDRESS_BOOK_KEY].map((key) =>
+        this.kv.remove(key),
+      ),
+    );
   }
 
   async removeAddress(id: string): Promise<void> {
