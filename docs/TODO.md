@@ -5,13 +5,14 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 
 ## Phase 1 — wallet core (workflow running now)
 
-- [~] Backend v1 data plane: balance / utxos / params / submit / evaluate / tx-status / history (blockfrost+koios+etherscan adapters) / EVM rpc passthrough / CoinGecko prices
-- [~] `@af-wallet/core` engine: Lucid `BackendProvider`, session + wallet store, portfolio aggregation, Cardano send (Lucid `fromSeed`), EVM send (viem via backend rpc), amount utils, IndexedDB adapter
-- [~] shadcn/Tailwind UI — parallelized: foundation agent (design system, `WalletApp` shell, contexts, stubs, app wiring) then 3 concurrent screen agents (onboarding+unlock / dashboard+receive+history / send+book+settings+bridge)
-- [~] Workflow verify pass (typecheck/tests/builds + live smoke) and 3-lens adversarial review + fixes
+- [x] Backend v1 data plane: balance / utxos / params / submit / evaluate / tx-status / history (blockfrost+koios+etherscan adapters) / EVM rpc passthrough / CoinGecko prices — live-smoked against real upstreams
+- [x] `@af-wallet/core` engine: Lucid `BackendProvider`, session + wallet store, portfolio aggregation, Cardano send (Lucid `fromSeed`), EVM send (viem via backend rpc), amount utils, IndexedDB adapter — 67 unit tests green
+- [~] shadcn/Tailwind UI: foundation (design system, `WalletApp` shell, contexts, app wiring) + onboarding/unlock/dashboard/receive/history DONE; send/book/settings/bridge screens still stubs (agent hit session limit — resumed)
+- [~] Workflow verify pass (typecheck/tests/builds + live smoke) and 3-lens adversarial review + fixes (hit session limit — resumed)
 - [ ] Integrate, commit, push to `DavidT58/af-wallet`; CI green on GitHub
 - [ ] Manual E2E on testnet: onboard → faucet-fund → send APEX on Vector testnet → history shows the tx (extension unpacked + web app)
-- [~] `walletd` deploy kit: Dockerfile / compose / Traefik labels / prod config / runbook under `deploy/` (background agent)
+- [x] `walletd` deploy kit: Dockerfile / compose / Traefik labels / prod config / runbook under `deploy/` — image built + healthcheck-smoked locally
+- [ ] Web app needs a build-time `VITE_BACKEND_URL` (Pages deploy can't point at prod API via localStorage default)
 - [ ] Actually deploy `walletd` to the box + point default backend URL at it
 
 ## Facts only David can supply

@@ -1,9 +1,18 @@
-import { WalletHome } from "@af-wallet/ui";
+import { IndexedDBStorageAdapter } from "@af-wallet/core";
+import { WalletApp } from "@af-wallet/ui";
 
-const DEFAULT_BACKEND_URL = "http://localhost:8080";
+const mainStore = new IndexedDBStorageAdapter();
+const defaultBackendUrl =
+  localStorage.getItem("afw.backendUrl") ?? "http://localhost:8080";
 
 export function App() {
-  const backendUrl =
-    localStorage.getItem("afw.backendUrl") ?? DEFAULT_BACKEND_URL;
-  return <WalletHome backendUrl={backendUrl} />;
+  // No sessionStore on the web: the unlocked session lives (and dies) with
+  // the page itself.
+  return (
+    <WalletApp
+      store={mainStore}
+      sessionStore={null}
+      defaultBackendUrl={defaultBackendUrl}
+    />
+  );
 }

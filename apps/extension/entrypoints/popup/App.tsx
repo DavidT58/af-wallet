@@ -1,8 +1,18 @@
-import { WalletHome } from "@af-wallet/ui";
+import { WalletApp } from "@af-wallet/ui";
+import {
+  ChromeSessionStorageAdapter,
+  ChromeStorageAdapter,
+} from "./chrome-storage";
 
-const DEFAULT_BACKEND_URL = "http://localhost:8080";
+const mainStore = new ChromeStorageAdapter();
+const sessionStore = new ChromeSessionStorageAdapter();
 
 export function App() {
-  // Phase 1 replaces this with a settings-backed value in chrome.storage.
-  return <WalletHome backendUrl={DEFAULT_BACKEND_URL} />;
+  return (
+    <WalletApp
+      store={mainStore}
+      sessionStore={sessionStore}
+      defaultBackendUrl="http://localhost:8080"
+    />
+  );
 }

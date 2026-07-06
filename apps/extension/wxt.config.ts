@@ -1,9 +1,10 @@
 import { defineConfig } from "wxt";
+import tailwindcss from "@tailwindcss/vite";
 import wasm from "vite-plugin-wasm";
 
 export default defineConfig({
   vite: () => ({
-    plugins: [wasm()],
+    plugins: [wasm(), tailwindcss()],
     build: {
       // Lucid's CML WASM module uses top-level await; MV3 targets modern
       // Chrome only.
