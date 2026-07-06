@@ -114,7 +114,8 @@ Known upstream values:
 - vector testnet: indexer koios `https://koios.vector.testnet.apexfusion.org`
 - nexus explorers: `https://explorer.nexus.{mainnet,testnet}.apexfusion.org/api` (etherscan-v1 style, verified)
 - base explorers (Blockscout, keyless): `https://base.blockscout.com/api`, `https://base-sepolia.blockscout.com/api`
-- prime testnet: no public Ogmios — blockfrost-only mode with indexer
-  `https://blockfrost.prime.testnet.apexfusion.org` and submit
-  `https://blockfrost.prime.testnet.apexfusion.org/tx/submit` (raw CBOR POST)
-- prime mainnet: all upstreams still unknown — leave empty (endpoints must degrade to 503/501 cleanly)
+- prime testnet: Ogmios `http://ogmios.prime.testnet.apexfusion.org:1337` (plain HTTP, raw port) +
+  indexer `https://blockfrost.prime.testnet.apexfusion.org` and submit `.../tx/submit` (raw CBOR POST)
+- prime mainnet: Ogmios `https://ogmios.prime.mainnet.apexfusion.org` + indexer
+  `https://blockfrost.prime.mainnet.apexfusion.org` and submit `.../tx/submit`
+  (genesis network=mainnet, magic 764824073 → `addr1` prefix confirmed)

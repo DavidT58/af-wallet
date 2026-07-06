@@ -21,7 +21,8 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 
 ## Facts only David can supply
 
-- [x] ~~Prime testnet endpoints~~ — Ogmios `http://ogmios.prime.testnet.apexfusion.org:1337/` (live-verified, plain HTTP on 1337) + Blockfrost `blockfrost.prime.testnet.apexfusion.org` (indexer + `/tx/submit`). Full capability. Prime MAINNET endpoints still unknown.
+- [x] ~~Prime testnet endpoints~~ — Ogmios `http://ogmios.prime.testnet.apexfusion.org:1337/` + Blockfrost `blockfrost.prime.testnet.apexfusion.org` (indexer + `/tx/submit`). Full capability.
+- [x] ~~Prime MAINNET endpoints~~ — David deployed them 2026-07-06: `ogmios.prime.mainnet.apexfusion.org` + `blockfrost.prime.mainnet.apexfusion.org` (+`/tx/submit`), live-verified; genesis says network=mainnet (magic 764824073) → **`addr1` prefix CONFIRMED**, no assumption left.
 - [x] Prime testnet ogmios_url wired into config.example.yaml (`http://ogmios.prime.testnet.apexfusion.org:1337`)
 - [x] ~~Prime address prefix~~ — Prime testnet uses `addr_test1...` (real testnet flag); Vector testnet runs with mainnet flag (`addr1`). Prime mainnet assumed `addr1` — confirm when mainnet endpoints exist.
 - [x] ~~Skyline testnet Web API~~ — `https://partner-web-api-skyline.testnet.ethernal.work` (current generation, reactor+skyline modes; from David's pointer to skyline.testnet.ethernal.work/app). LayerZero legs are mainnet-only for now.
@@ -46,9 +47,9 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 - [ ] dApp connector, EVM first: EIP-1193 + EIP-6963 injected provider (Nexus/Base), approval popups, per-origin permissions; then CIP-30 for Prime/Vector
 - [ ] Staking suite: **Prime only** (no staking on Vector — David, 2026-07-06): delegation certs via Lucid, pool browser, rewards history, 5-day epoch countdown
 
-## Eternl-restore parity
+## Eternl-restore parity (PRIORITIZED into current phase — David, 2026-07-06)
 
-- [ ] Multi-address discovery on restore: Eternl defaults to multi-address mode (payment indices `/0/1..n` under one stake key) — scan used indices and aggregate their UTxOs so restored Eternl wallets show full balances (single-address index 0 only today; funds on higher indices are invisible but safe)
+- [ ] Multi-address discovery on restore (queued behind the Prime verify tail): gap-limit scan of payment indices `/0/0..n`, read-side aggregation first (balances/history include higher indices), then multi-address spending (custom Lucid wallet adapter signing with all needed payment keys)
 - [ ] BIP-39 passphrase ("25th word") support on restore
 
 ## Hardening backlog

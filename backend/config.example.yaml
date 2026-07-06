@@ -52,10 +52,10 @@ networks:
     chains:
       prime:
         kind: cardano
-        # TODO(verify): Prime mainnet Ogmios/indexer/submit URLs
-        ogmios_url: ""
-        indexer_url: ""
-        submit_url: ""
+        ogmios_url: "https://ogmios.prime.mainnet.apexfusion.org"
+        indexer_kind: blockfrost
+        indexer_url: "https://blockfrost.prime.mainnet.apexfusion.org"
+        submit_url: "https://blockfrost.prime.mainnet.apexfusion.org/tx/submit"
       vector:
         kind: cardano
         ogmios_url: "https://ogmios.vector.mainnet.apexfusion.org"
