@@ -11,17 +11,30 @@ import {
   CardHeader,
   CardTitle,
 } from "../components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { wipeWallet } from "../lib/wipe";
 import { useWalletCtx } from "../wallet-context";
 
 export function Unlock() {
-  const { unlock, walletStore } = useWalletCtx();
+  const { unlock, walletStore, mainStore, sessionStore } = useWalletCtx();
 
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showHint, setShowHint] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -39,6 +52,17 @@ export function Unlock() {
           : `Could not unlock: ${err instanceof Error ? err.message : String(err)}`,
       );
       setBusy(false);
+    }
+  }
+
+  async function resetWallet() {
+    setResetting(true);
+    setResetError(null);
+    try {
+      await wipeWallet(mainStore, sessionStore);
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : String(err));
+      setResetting(false);
     }
   }
 
@@ -86,16 +110,64 @@ export function Unlock() {
               </Button>
             </div>
             {showHint && (
-              <p className="text-xs leading-snug text-muted-foreground">
-                Your password can't be recovered. If you still have your recovery
-                phrase, you can start over: wipe this wallet (the reset option
-                lives in Settings) and choose "Restore existing wallet" during
-                onboarding to set a new password.
-              </p>
+              <>
+                <p className="text-xs leading-snug text-muted-foreground">
+                  Your password can't be recovered. If you still have your
+                  recovery phrase, reset this wallet and choose "Restore
+                  existing wallet" during onboarding to set a new password.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full text-destructive"
+                  onClick={() => {
+                    setConfirmText("");
+                    setResetError(null);
+                    setResetOpen(true);
+                  }}
+                >
+                  Reset wallet
+                </Button>
+              </>
             )}
           </CardContent>
         </form>
       </Card>
+
+      <Dialog open={resetOpen} onOpenChange={setResetOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset wallet?</DialogTitle>
+            <DialogDescription>
+              This removes the encrypted vault, accounts, settings and address
+              book from this device. Without your recovery phrase, the funds in
+              this wallet will be lost forever. Type{" "}
+              <span className="font-mono font-semibold">RESET</span> to confirm.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={confirmText}
+            onChange={(e) => setConfirmText(e.target.value)}
+            placeholder="RESET"
+            className="font-mono"
+            aria-label="Type RESET to confirm"
+          />
+          {resetError && <p className="text-xs text-destructive">{resetError}</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={confirmText !== "RESET" || resetting}
+              onClick={() => void resetWallet()}
+            >
+              {resetting && <Loader2 className="animate-spin" />}
+              Reset wallet
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

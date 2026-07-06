@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import type { ChainId } from "@af-wallet/core";
+import { addressFor, type ChainId } from "@af-wallet/core";
 import { Check, Copy, TriangleAlert } from "lucide-react";
 
 import { ChainBadge } from "../ChainBadge";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { addressForOrNull } from "../lib/address";
 import { Skeleton } from "../components/ui/skeleton";
 import { useWalletCtx } from "../wallet-context";
 
 export function Receive() {
-  const { account } = useWalletCtx();
+  const { account, network } = useWalletCtx();
 
   if (!account) {
     return (
@@ -22,14 +23,40 @@ export function Receive() {
     );
   }
 
+  // Vector uses the mainnet-flag address (addr1…) on both networks, so this
+  // never throws; Prime testnet is the odd one out (addr_test1…) and can be
+  // null for accounts persisted before the split, until the unlock backfill.
+  const cardanoMainnetAddress = addressFor(account, "vector", network);
+  const primeAddress = addressForOrNull(account, "prime", network);
+
   return (
     <div className="space-y-4">
-      <AddressCard
-        title="Cardano address"
-        chains={["prime", "vector"]}
-        address={account.cardanoAddress}
-        warning="This one address exists on both Prime and Vector. The chain the sender submits on decides where the funds land — agree on the chain before they send."
-      />
+      {network === "testnet" ? (
+        <>
+          {primeAddress !== null ? (
+            <AddressCard
+              title="Prime address"
+              chains={["prime"]}
+              address={primeAddress}
+              warning="Prime testnet uses testnet addresses (addr_test1…). Your Vector testnet address is different — it's on the card below."
+            />
+          ) : (
+            <Skeleton className="h-72 w-full rounded-xl" />
+          )}
+          <AddressCard
+            title="Vector address"
+            chains={["vector"]}
+            address={cardanoMainnetAddress}
+          />
+        </>
+      ) : (
+        <AddressCard
+          title="Cardano address"
+          chains={["prime", "vector"]}
+          address={cardanoMainnetAddress}
+          warning="This one address exists on both Prime and Vector. The chain the sender submits on decides where the funds land — agree on the chain before they send."
+        />
+      )}
       <AddressCard
         title="EVM address"
         chains={["nexus", "base"]}

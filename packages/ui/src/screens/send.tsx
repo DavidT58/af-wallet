@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { Skeleton } from "../components/ui/skeleton";
+import { addressForOrNull, cardanoAddressPrefix } from "../lib/address";
 import { useWalletCtx } from "../wallet-context";
 
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -113,16 +114,17 @@ export function Send() {
 
   const info = chainInfo(chain);
   const kind = info.kind;
-  const fromAddress =
-    account === null ? "" : kind === "cardano" ? account.cardanoAddress : account.evmAddress;
+  /** addr1 vs addr_test1 — only meaningful while kind === "cardano". */
+  const cardanoPrefix = cardanoAddressPrefix(chain, network);
+  /** Null while locked, or pre-backfill on Prime testnet (skeleton below). */
+  const fromAddress = account === null ? null : addressForOrNull(account, chain, network);
 
   useEffect(() => {
-    if (!account) return;
+    if (fromAddress === null) return;
     let cancelled = false;
     setBalance(null);
     setBalanceError(null);
-    const address = kind === "cardano" ? account.cardanoAddress : account.evmAddress;
-    backend.balance(network, chain, address).then(
+    backend.balance(network, chain, fromAddress).then(
       (b) => {
         if (!cancelled) setBalance(b);
       },
@@ -133,7 +135,7 @@ export function Send() {
     return () => {
       cancelled = true;
     };
-  }, [backend, network, chain, kind, account, refreshNonce]);
+  }, [backend, network, chain, fromAddress, refreshNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,6 +146,15 @@ export function Send() {
       cancelled = true;
     };
   }, [walletStore, refreshNonce]);
+
+  // The header's network toggle and account switcher stay clickable during
+  // review — and Prime/Vector share the addr1 prefix across networks — so a
+  // reviewed tx must never be signed under a switched context. Drop back to
+  // the form instead.
+  useEffect(() => {
+    setReview(null);
+    setStep((s) => (s === "review" ? "form" : s));
+  }, [network, account?.index]);
 
   const sel = useMemo(() => {
     if (assetKey === "erc20") {
@@ -173,7 +184,11 @@ export function Send() {
     };
   }, [assetKey, tokenInfo, balance, info]);
 
-  const bookMatches = book.filter((e) => e.chainKind === kind);
+  // Cardano book entries can be either flavor; only offer the ones that
+  // match the selected chain + network (addr1 vs addr_test1).
+  const bookMatches = book.filter(
+    (e) => e.chainKind === kind && (kind !== "cardano" || e.address.startsWith(cardanoPrefix)),
+  );
 
   function switchChain(next: ChainId) {
     const nextKind = chainInfo(next).kind;
@@ -184,7 +199,10 @@ export function Send() {
     setTokenError(null);
     setAmountText("");
     setError(null);
-    if (nextKind !== kind) setTo("");
+    const sameToShape =
+      nextKind === kind &&
+      (nextKind !== "cardano" || cardanoAddressPrefix(next, network) === cardanoPrefix);
+    if (!sameToShape) setTo("");
   }
 
   function resetForm() {
@@ -254,7 +272,11 @@ export function Send() {
           setError("Could not fetch the gas price to compute Max.");
           return;
         }
-        max -= fee;
+        // Nodes require balance >= value + gasLimit * maxFeePerGas, and on
+        // EIP-1559 chains viem caps the fee at ~1.2*baseFee + tip — above
+        // the eth_gasPrice spot estimate. Reserve double the estimate so
+        // Max is never rejected; the unspent remainder is dust.
+        max -= fee * 2n;
       }
     }
     setError(null);
@@ -264,12 +286,17 @@ export function Send() {
   async function goReview() {
     setError(null);
     const toTrimmed = to.trim();
-    if (kind === "cardano" ? !toTrimmed.startsWith("addr1") : !EVM_ADDRESS_RE.test(toTrimmed)) {
+    if (kind === "cardano" && !toTrimmed.startsWith(cardanoPrefix)) {
+      const otherPrefix = cardanoPrefix === "addr1" ? "addr_test1" : "addr1";
       setError(
-        kind === "cardano"
-          ? "Recipient must be an addr1… address."
-          : "Recipient must be a 0x… address (40 hex characters).",
+        toTrimmed.startsWith(otherPrefix)
+          ? `${info.name} ${network} uses ${cardanoPrefix}… addresses — that recipient is an ${otherPrefix}… address.`
+          : `Recipient must be an ${cardanoPrefix}… address.`,
       );
+      return;
+    }
+    if (kind === "evm" && !EVM_ADDRESS_RE.test(toTrimmed)) {
+      setError("Recipient must be a 0x… address (40 hex characters).");
       return;
     }
     if (toTrimmed === fromAddress) {
@@ -350,7 +377,9 @@ export function Send() {
     }
   }
 
-  if (!account || !session) {
+  // fromAddress is also null for accounts persisted before the Prime-testnet
+  // address split, until the unlock backfill re-derives them.
+  if (!account || !session || fromAddress === null) {
     return (
       <div className="space-y-3">
         <Skeleton className="h-10 w-full" />
@@ -560,7 +589,7 @@ export function Send() {
               className="font-mono"
               value={to}
               onChange={(e) => setTo(e.target.value)}
-              placeholder={kind === "cardano" ? "addr1…" : "0x…"}
+              placeholder={kind === "cardano" ? `${cardanoPrefix}…` : "0x…"}
             />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

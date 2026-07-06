@@ -26,5 +26,12 @@ export default defineConfig({
     // completion alerts. dApp-connector permissions (scripting etc.) arrive
     // with the phase-3 injected providers.
     permissions: ["storage", "alarms", "notifications"],
+    // Chrome's default extension-pages CSP (script-src 'self') blocks
+    // WebAssembly compilation, which Lucid's CML module needs for every
+    // Cardano derive/sign. `wxt dev` injects wasm-unsafe-eval itself;
+    // production builds must declare it.
+    content_security_policy: {
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    },
   },
 });

@@ -3,7 +3,6 @@ import {
   BackendClient,
   BackendApiError,
   VaultError,
-  deleteVault,
   unlockVault,
   type Network,
 } from "@af-wallet/core";
@@ -29,13 +28,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { wipeWallet } from "../lib/wipe";
 import { useWalletCtx } from "../wallet-context";
 
 const APP_VERSION = "0.0.1";
-
-/** Mirrors core's private persistence keys, cleared on wallet deletion. */
-const MAIN_STORE_KEYS = ["afw.accounts.v1", "afw.settings.v1", "afw.addressbook.v1"];
-const SESSION_STORE_KEY = "afw.session.v1";
 
 function errorMessage(err: unknown): string {
   if (err instanceof BackendApiError) {
@@ -154,10 +150,7 @@ export function SettingsScreen() {
     setDeleting(true);
     setDeleteError(null);
     try {
-      await deleteVault(mainStore);
-      await Promise.all(MAIN_STORE_KEYS.map((key) => mainStore.remove(key)));
-      await sessionStore?.remove(SESSION_STORE_KEY);
-      window.location.reload();
+      await wipeWallet(mainStore, sessionStore);
     } catch (err) {
       setDeleteError(errorMessage(err));
       setDeleting(false);

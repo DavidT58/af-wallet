@@ -5,7 +5,6 @@ import {
   chainInfo,
   explorerTxUrl,
   formatAmount,
-  type Account,
   type ChainId,
   type TxSummary,
 } from "@af-wallet/core";
@@ -22,13 +21,8 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { Skeleton } from "../components/ui/skeleton";
+import { addressForOrNull } from "../lib/address";
 import { useWalletCtx } from "../wallet-context";
-
-function ownAddress(account: Account, chain: ChainId): string {
-  return chainInfo(chain).kind === "cardano"
-    ? account.cardanoAddress
-    : account.evmAddress;
-}
 
 /**
  * Net native movement for our address: outputs to us minus inputs from us
@@ -71,15 +65,19 @@ export function History() {
   // chain/network can't append into the fresh list.
   const generation = useRef(0);
 
+  // Null while accounts load, or pre-backfill on Prime testnet — the
+  // skeletons below cover both until the unlock backfill lands.
+  const own = account === null ? null : addressForOrNull(account, chain, network);
+
   useEffect(() => {
-    if (!account) return;
+    if (own === null) return;
     let cancelled = false;
     generation.current += 1;
     setState("loading");
     setTxs([]);
     setPage(1);
     backend
-      .txs(network, chain, ownAddress(account, chain))
+      .txs(network, chain, own)
       .then((res) => {
         if (cancelled) return;
         setTxs(res.items);
@@ -102,20 +100,15 @@ export function History() {
     return () => {
       cancelled = true;
     };
-  }, [backend, network, account, chain, refreshNonce]);
+  }, [backend, network, chain, own, refreshNonce]);
 
   const loadMore = async () => {
-    if (!account) return;
+    if (own === null) return;
     const gen = generation.current;
     setLoadingMore(true);
     try {
       const next = page + 1;
-      const res = await backend.txs(
-        network,
-        chain,
-        ownAddress(account, chain),
-        next,
-      );
+      const res = await backend.txs(network, chain, own, next);
       if (generation.current !== gen) return;
       setTxs((prev) => [...prev, ...res.items]);
       setPage(next);
@@ -142,11 +135,11 @@ export function History() {
         </SelectContent>
       </Select>
 
-      {account && (
+      {own !== null && (
         <div className="flex items-center gap-2">
           <ChainBadge chain={chain} />
           <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-            {ownAddress(account, chain)}
+            {own}
           </span>
         </div>
       )}
@@ -183,7 +176,7 @@ export function History() {
         </Card>
       )}
 
-      {state === "ready" && txs.length > 0 && account && (
+      {state === "ready" && txs.length > 0 && own !== null && (
         <>
           <Card>
             <CardContent className="divide-y p-0">
@@ -191,7 +184,7 @@ export function History() {
                 <TxRow
                   key={`${tx.hash}-${i}`}
                   tx={tx}
-                  own={ownAddress(account, chain)}
+                  own={own}
                   chain={chain}
                   networkExplorerUrl={explorerTxUrl(chain, network, tx.hash)}
                 />

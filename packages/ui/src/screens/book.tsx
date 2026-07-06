@@ -3,6 +3,7 @@ import type { AddressBookEntry, ChainId } from "@af-wallet/core";
 import { Check, Copy, Trash2 } from "lucide-react";
 
 import { ChainBadge } from "../ChainBadge";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import {
@@ -31,13 +32,26 @@ const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 function isValidAddress(kind: Kind, address: string): boolean {
   return kind === "cardano"
-    ? address.startsWith("addr1") && address.length > 20
+    ? (address.startsWith("addr1") || address.startsWith("addr_test1")) &&
+        address.length > 20
     : EVM_ADDRESS_RE.test(address);
 }
 
-/** A cardano-kind entry works on Prime+Vector, an evm-kind on Nexus+Base. */
-function KindBadges({ kind }: { kind: Kind }) {
-  const chains: ChainId[] = kind === "cardano" ? ["prime", "vector"] : ["nexus", "base"];
+/**
+ * Where the entry works: evm-kind on Nexus+Base; a cardano-kind addr1… on
+ * Prime (mainnet) + Vector; an addr_test1… on Prime testnet only.
+ */
+function EntryBadges({ entry }: { entry: AddressBookEntry }) {
+  if (entry.chainKind === "cardano" && entry.address.startsWith("addr_test1")) {
+    return (
+      <span className="flex items-center gap-1">
+        <ChainBadge chain="prime" />
+        <Badge variant="outline">testnet</Badge>
+      </span>
+    );
+  }
+  const chains: ChainId[] =
+    entry.chainKind === "cardano" ? ["prime", "vector"] : ["nexus", "base"];
   return (
     <span className="flex gap-1">
       {chains.map((c) => (
@@ -87,7 +101,7 @@ export function Book() {
     if (!isValidAddress(kind, trimmedAddress)) {
       setFormError(
         kind === "cardano"
-          ? "Cardano-style addresses start with addr1…"
+          ? "Cardano-style addresses start with addr1… (or addr_test1… for Prime testnet)."
           : "EVM addresses are 0x followed by 40 hex characters.",
       );
       return;
@@ -133,7 +147,7 @@ export function Book() {
                 <li key={entry.id} className="space-y-1.5 rounded-md border p-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-medium">{entry.label}</span>
-                    <KindBadges kind={entry.chainKind} />
+                    <EntryBadges entry={entry} />
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
@@ -198,7 +212,7 @@ export function Book() {
               className="font-mono"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder={kind === "cardano" ? "addr1…" : "0x…"}
+              placeholder={kind === "cardano" ? "addr1… or addr_test1…" : "0x…"}
             />
           </div>
           {formError && <p className="text-xs text-destructive">{formError}</p>}

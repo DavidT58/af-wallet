@@ -7,8 +7,12 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 
 - [x] Backend v1 data plane: balance / utxos / params / submit / evaluate / tx-status / history (blockfrost+koios+etherscan adapters) / EVM rpc passthrough / CoinGecko prices — live-smoked against real upstreams
 - [x] `@af-wallet/core` engine: Lucid `BackendProvider`, session + wallet store, portfolio aggregation, Cardano send (Lucid `fromSeed`), EVM send (viem via backend rpc), amount utils, IndexedDB adapter — 67 unit tests green
-- [~] shadcn/Tailwind UI: foundation (design system, `WalletApp` shell, contexts, app wiring) + onboarding/unlock/dashboard/receive/history DONE; send/book/settings/bridge screens still stubs (agent hit session limit — resumed)
-- [~] Workflow verify pass (typecheck/tests/builds + live smoke) and 3-lens adversarial review + fixes (hit session limit — resumed)
+- [x] shadcn/Tailwind UI: foundation + all nine screens (onboarding, unlock, dashboard, send, receive, history, book, settings, bridge placeholder)
+- [x] End-to-end verify: full monorepo green + live smoke against Vector testnet, Nexus, Base, Skyline proxy — zero fixes needed
+- [x] 3-lens adversarial review: 14 findings; all high/medium fixed — send review-step now pins network/account (was a real-funds bug), MV3 CSP fixed for WASM in the packaged extension, session expiry stamped (popup-close no longer defeats auto-lock), Max-button math corrected on both chain families, forgot-password wipe path added
+- [x] Prime testnet support: blockfrost-only backend mode + Ogmios wiring, `addr_test1` derivation asymmetry, receive-screen testnet split, per-chain address plumbing
+- [x] Web app build-time `VITE_BACKEND_URL`
+- [~] Final Prime-delta audit + live verify (workflow tail running)
 - [ ] Integrate, commit, push to `DavidT58/af-wallet`; CI green on GitHub
 - [ ] Manual E2E on testnet: onboard → faucet-fund → send APEX on Vector testnet → history shows the tx (extension unpacked + web app)
 - [x] `walletd` deploy kit: Dockerfile / compose / Traefik labels / prod config / runbook under `deploy/` — image built + healthcheck-smoked locally
@@ -17,8 +21,9 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 
 ## Facts only David can supply
 
-- [ ] Prime endpoints: Ogmios / indexer / submit URLs, mainnet + testnet (`ogmios.prime.*` doesn't resolve publicly) — until then Prime shows "not configured"
-- [ ] Confirm Prime address prefix is `addr1` (assumed; affects derivation display only)
+- [x] ~~Prime testnet endpoints~~ — Ogmios `http://ogmios.prime.testnet.apexfusion.org:1337/` (live-verified, plain HTTP on 1337) + Blockfrost `blockfrost.prime.testnet.apexfusion.org` (indexer + `/tx/submit`). Full capability. Prime MAINNET endpoints still unknown.
+- [x] Prime testnet ogmios_url wired into config.example.yaml (`http://ogmios.prime.testnet.apexfusion.org:1337`)
+- [x] ~~Prime address prefix~~ — Prime testnet uses `addr_test1...` (real testnet flag); Vector testnet runs with mainnet flag (`addr1`). Prime mainnet assumed `addr1` — confirm when mainnet endpoints exist.
 - [x] ~~Skyline testnet Web API~~ — `https://partner-web-api-skyline.testnet.ethernal.work` (current generation, reactor+skyline modes; from David's pointer to skyline.testnet.ethernal.work/app). LayerZero legs are mainnet-only for now.
 - [x] ~~bAP3X on Base~~ — the OFT contract IS the ERC-20 (`token()` = self): `0x9208d82F121806A34a39bB90733b4C5c54F3993e`
 - [ ] Product name/branding decision (currently "Apex Fusion Wallet") + icon set (extension icons, PWA manifest icons)
@@ -39,7 +44,12 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 
 - [ ] Omni-APEX rebalancing: unified APEX balance + one-click consolidate/distribute across chains (auto-bridge)
 - [ ] dApp connector, EVM first: EIP-1193 + EIP-6963 injected provider (Nexus/Base), approval popups, per-origin permissions; then CIP-30 for Prime/Vector
-- [ ] Staking suite: Prime delegation (delegation certs via Lucid), pool browser, rewards history, epoch countdowns (Prime 5d / Vector 1d); Vector staking
+- [ ] Staking suite: **Prime only** (no staking on Vector — David, 2026-07-06): delegation certs via Lucid, pool browser, rewards history, 5-day epoch countdown
+
+## Eternl-restore parity
+
+- [ ] Multi-address discovery on restore: Eternl defaults to multi-address mode (payment indices `/0/1..n` under one stake key) — scan used indices and aggregate their UTxOs so restored Eternl wallets show full balances (single-address index 0 only today; funds on higher indices are invisible but safe)
+- [ ] BIP-39 passphrase ("25th word") support on restore
 
 ## Hardening backlog
 
