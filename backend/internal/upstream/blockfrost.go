@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"sync"
 )
 
@@ -25,6 +26,19 @@ func (b *Blockfrost) get(path string, out any) (found bool, err error) {
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return false, nil
+	}
+	if resp.StatusCode == http.StatusBadRequest {
+		// Blockfrost rejected the request content (e.g. a malformed or
+		// wrong-network address): the client's fault, so surface it as an
+		// RPCError, which the server maps to a 400.
+		var e struct {
+			Message string `json:"message"`
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if json.Unmarshal(body, &e) != nil || e.Message == "" {
+			e.Message = fmt.Sprintf("blockfrost %s: status 400", path)
+		}
+		return false, &RPCError{Code: resp.StatusCode, Message: e.Message}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return false, fmt.Errorf("blockfrost %s: status %d", path, resp.StatusCode)
@@ -82,14 +96,16 @@ func (b *Blockfrost) AddressTxs(addr string, page, count int) ([]TxSummary, erro
 	return txs, nil
 }
 
+type bfAmount struct {
+	Unit     string `json:"unit"`
+	Quantity string `json:"quantity"`
+}
+
 type bfIO struct {
-	Address string `json:"address"`
-	Amount  []struct {
-		Unit     string `json:"unit"`
-		Quantity string `json:"quantity"`
-	} `json:"amount"`
-	Collateral bool `json:"collateral"`
-	Reference  bool `json:"reference"`
+	Address    string     `json:"address"`
+	Amount     []bfAmount `json:"amount"`
+	Collateral bool       `json:"collateral"`
+	Reference  bool       `json:"reference"`
 }
 
 func (b *Blockfrost) fillIO(tx *TxSummary) error {
@@ -114,21 +130,32 @@ func fromBFIOs(ios []bfIO) ([]TxIO, error) {
 		if in.Collateral || in.Reference { // not part of the actual transfer
 			continue
 		}
-		txio := TxIO{Address: in.Address, Native: "0"}
-		for _, a := range in.Amount {
-			q, err := parseAmount(a.Quantity)
-			if err != nil {
-				return nil, err
-			}
-			if a.Unit == "lovelace" {
-				txio.Native = q
-				continue
-			}
-			txio.Assets = append(txio.Assets, Asset{Unit: splitUnit(a.Unit), Quantity: q})
+		v, err := fromBFAmounts(in.Amount)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, txio)
+		out = append(out, TxIO{Address: in.Address, Native: v.Native, Assets: v.Assets})
 	}
 	return out, nil
+}
+
+// fromBFAmounts flattens a Blockfrost amount array into a Value, sorted for a
+// deterministic response.
+func fromBFAmounts(amounts []bfAmount) (Value, error) {
+	v := Value{Native: "0", Assets: []Asset{}}
+	for _, a := range amounts {
+		q, err := parseAmount(a.Quantity)
+		if err != nil {
+			return Value{}, err
+		}
+		if a.Unit == "lovelace" {
+			v.Native = q
+			continue
+		}
+		v.Assets = append(v.Assets, Asset{Unit: splitUnit(a.Unit), Quantity: q})
+	}
+	sort.Slice(v.Assets, func(i, j int) bool { return v.Assets[i].Unit < v.Assets[j].Unit })
+	return v, nil
 }
 
 // splitUnit converts Blockfrost's "<policy><nameHex>" concatenation into the
@@ -138,4 +165,102 @@ func splitUnit(unit string) string {
 		return unit
 	}
 	return unit[:56] + "." + unit[56:]
+}
+
+// The methods below serve cardano chains that have no Ogmios upstream
+// (blockfrost-only mode, e.g. Prime testnet).
+
+// Tip returns the chain tip from /blocks/latest as (absolute slot, hash),
+// matching the Ogmios tip shape.
+func (b *Blockfrost) Tip() (slot uint64, hash string, err error) {
+	var block struct {
+		Slot uint64 `json:"slot"`
+		Hash string `json:"hash"`
+	}
+	found, err := b.get("/blocks/latest", &block)
+	if err != nil {
+		return 0, "", err
+	}
+	if !found {
+		return 0, "", fmt.Errorf("blockfrost: no latest block")
+	}
+	return block.Slot, block.Hash, nil
+}
+
+// AddressBalance flattens the amount array of /addresses/{addr}. Blockfrost
+// 404s for a never-used address: that is an empty balance, not an error.
+func (b *Blockfrost) AddressBalance(addr string) (Value, error) {
+	var info struct {
+		Amount []bfAmount `json:"amount"`
+	}
+	if _, err := b.get("/addresses/"+url.PathEscape(addr), &info); err != nil {
+		return Value{}, err
+	}
+	return fromBFAmounts(info.Amount)
+}
+
+// AddressUTXOs pages through /addresses/{addr}/utxos. A 404 means a
+// never-used address: no UTxOs, not an error. In blockfrost-only mode the
+// scriptRef field carries the reference script *hash* (Blockfrost does not
+// return the script body here), unlike the full script object Ogmios gives.
+func (b *Blockfrost) AddressUTXOs(addr string) ([]UTXO, error) {
+	const pageSize = 100
+	utxos := []UTXO{}
+	for page := 1; ; page++ {
+		var items []struct {
+			TxHash              string     `json:"tx_hash"`
+			OutputIndex         uint32     `json:"output_index"`
+			Address             string     `json:"address"`
+			Amount              []bfAmount `json:"amount"`
+			DataHash            string     `json:"data_hash"`
+			InlineDatum         string     `json:"inline_datum"`
+			ReferenceScriptHash string     `json:"reference_script_hash"`
+		}
+		path := fmt.Sprintf("/addresses/%s/utxos?page=%d&count=%d", url.PathEscape(addr), page, pageSize)
+		found, err := b.get(path, &items)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return utxos, nil
+		}
+		for _, it := range items {
+			value, err := fromBFAmounts(it.Amount)
+			if err != nil {
+				return nil, err
+			}
+			u := UTXO{
+				TxHash:    it.TxHash,
+				Index:     it.OutputIndex,
+				Address:   it.Address,
+				Value:     value,
+				DatumHash: it.DataHash,
+				Datum:     it.InlineDatum,
+			}
+			if u.Address == "" {
+				u.Address = addr
+			}
+			if it.ReferenceScriptHash != "" {
+				u.ScriptRef, _ = json.Marshal(it.ReferenceScriptHash)
+			}
+			utxos = append(utxos, u)
+		}
+		if len(items) < pageSize {
+			return utxos, nil
+		}
+	}
+}
+
+// LatestParameters returns /epochs/latest/parameters verbatim; the client's
+// Lucid provider maps the Blockfrost shape.
+func (b *Blockfrost) LatestParameters() (json.RawMessage, error) {
+	var raw json.RawMessage
+	found, err := b.get("/epochs/latest/parameters", &raw)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("blockfrost: protocol parameters not found")
+	}
+	return raw, nil
 }

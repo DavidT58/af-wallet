@@ -179,6 +179,186 @@ func TestCardanoParams(t *testing.T) {
 	}
 }
 
+// bfChain builds a blockfrost-only cardano chain (no Ogmios) at testnet/prime.
+func bfChain(indexerURL string) *config.Config {
+	return chainCfg("prime", config.ChainConfig{
+		Kind: config.KindCardano, IndexerKind: config.IndexerBlockfrost, IndexerURL: indexerURL,
+	})
+}
+
+func TestBlockfrostOnlyTip(t *testing.T) {
+	bf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/blocks/latest" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		w.Write([]byte(`{"hash":"h1","slot":123456,"height":7890,"epoch":12}`))
+	}))
+	defer bf.Close()
+	ts := testServer(t, bfChain(bf.URL))
+
+	var out struct {
+		Height uint64 `json:"height"`
+		Hash   string `json:"hash"`
+	}
+	resp := getJSON(t, ts.URL+"/v1/chains/testnet/prime/tip", &out)
+	// height carries the absolute slot, matching the Ogmios tip contract.
+	if resp.StatusCode != http.StatusOK || out.Height != 123456 || out.Hash != "h1" {
+		t.Fatalf("tip = %d %+v", resp.StatusCode, out)
+	}
+}
+
+func TestBlockfrostOnlyBalance(t *testing.T) {
+	policy := strings.Repeat("cd", 28) // 56 hex chars
+	bf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/addresses/addr_test1used":
+			fmt.Fprintf(w, `{"address":"addr_test1used","amount":[
+				{"unit":"lovelace","quantity":"42000000"},
+				{"unit":"%s746f6b","quantity":"9"}]}`, policy)
+		case "/addresses/addr1wrongnet":
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"status_code":400,"error":"Bad Request","message":"Invalid address for this network or malformed address format."}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"status_code":404,"error":"Not Found"}`))
+		}
+	}))
+	defer bf.Close()
+	ts := testServer(t, bfChain(bf.URL))
+
+	var out struct {
+		Native string     `json:"native"`
+		Assets []assetOut `json:"assets"`
+	}
+	resp := getJSON(t, ts.URL+"/v1/chains/testnet/prime/address/addr_test1used/balance", &out)
+	if resp.StatusCode != http.StatusOK || out.Native != "42000000" {
+		t.Fatalf("balance = %d %+v", resp.StatusCode, out)
+	}
+	// The concatenated unit must come back as "<policy>.<nameHex>".
+	if len(out.Assets) != 1 || out.Assets[0].Unit != policy+".746f6b" || out.Assets[0].Quantity != "9" {
+		t.Errorf("assets = %+v", out.Assets)
+	}
+
+	// A never-used address 404s upstream: an empty balance, not an error.
+	resp, err := http.Get(ts.URL + "/v1/chains/testnet/prime/address/addr_test1fresh/balance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"native":"0","assets":[]}` {
+		t.Fatalf("fresh balance = %d %s", resp.StatusCode, body)
+	}
+
+	// A Blockfrost 400 (malformed / wrong-network address) is the client's
+	// fault: 400 through the gateway, not 502.
+	var bad map[string]string
+	respBad := getJSON(t, ts.URL+"/v1/chains/testnet/prime/address/addr1wrongnet/balance", &bad)
+	if respBad.StatusCode != http.StatusBadRequest || !strings.Contains(bad["error"], "Invalid address") {
+		t.Fatalf("wrong-net balance = %d %v", respBad.StatusCode, bad)
+	}
+}
+
+func TestBlockfrostOnlyUTXOs(t *testing.T) {
+	policy := strings.Repeat("ef", 28)
+	bf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/addresses/addr_test1fresh/utxos" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.Path != "/addresses/addr_test1used/utxos" {
+			t.Errorf("path = %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		q := r.URL.Query()
+		if q.Get("count") != "100" {
+			t.Errorf("count = %q", q.Get("count"))
+		}
+		switch q.Get("page") {
+		case "1": // a full page: the server must fetch page 2
+			items := make([]string, 100)
+			for i := range items {
+				items[i] = fmt.Sprintf(`{"tx_hash":"t%d","output_index":%d,"address":"addr_test1used","amount":[{"unit":"lovelace","quantity":"1000000"}]}`, i, i)
+			}
+			fmt.Fprintf(w, "[%s]", strings.Join(items, ","))
+		case "2":
+			fmt.Fprintf(w, `[{"tx_hash":"tlast","output_index":1,"address":"addr_test1used",
+				"amount":[{"unit":"lovelace","quantity":"5"},{"unit":"%s6e66","quantity":"2"}],
+				"data_hash":"dh1","inline_datum":"d879","reference_script_hash":"rs1"}]`, policy)
+		default:
+			t.Errorf("page = %q", q.Get("page"))
+			w.Write([]byte(`[]`))
+		}
+	}))
+	defer bf.Close()
+	ts := testServer(t, bfChain(bf.URL))
+
+	var out []map[string]any
+	resp := getJSON(t, ts.URL+"/v1/chains/testnet/prime/address/addr_test1used/utxos", &out)
+	if resp.StatusCode != http.StatusOK || len(out) != 101 {
+		t.Fatalf("status = %d, utxos = %d", resp.StatusCode, len(out))
+	}
+	if out[0]["txHash"] != "t0" || out[99]["txHash"] != "t99" {
+		t.Errorf("page 1 = %v ... %v", out[0], out[99])
+	}
+	last := out[100]
+	if last["txHash"] != "tlast" || last["index"] != float64(1) || last["address"] != "addr_test1used" ||
+		last["datumHash"] != "dh1" || last["datum"] != "d879" || last["scriptRef"] != "rs1" {
+		t.Errorf("utxo = %v", last)
+	}
+	value := last["value"].(map[string]any)
+	assets := value["assets"].([]any)
+	if value["native"] != "5" || len(assets) != 1 ||
+		assets[0].(map[string]any)["unit"] != policy+".6e66" {
+		t.Errorf("value = %v", value)
+	}
+
+	// Fresh address: upstream 404 must surface as an empty list.
+	respFresh, err := http.Get(ts.URL + "/v1/chains/testnet/prime/address/addr_test1fresh/utxos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respFresh.Body.Close()
+	body, _ := io.ReadAll(respFresh.Body)
+	if respFresh.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `[]` {
+		t.Fatalf("fresh utxos = %d %s", respFresh.StatusCode, body)
+	}
+}
+
+func TestBlockfrostOnlyParams(t *testing.T) {
+	bf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/epochs/latest/parameters" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		w.Write([]byte(`{"epoch":12,"min_fee_a":44,"min_fee_b":155381,"coins_per_utxo_size":"4310"}`))
+	}))
+	defer bf.Close()
+	ts := testServer(t, bfChain(bf.URL))
+
+	var out map[string]map[string]any
+	resp := getJSON(t, ts.URL+"/v1/chains/testnet/prime/params", &out)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	// The Blockfrost result must come through verbatim under "cardanoBf".
+	if _, hasOgmios := out["cardano"]; hasOgmios {
+		t.Errorf("params = %v, want cardanoBf variant only", out)
+	}
+	if out["cardanoBf"]["min_fee_a"] != float64(44) || out["cardanoBf"]["coins_per_utxo_size"] != "4310" {
+		t.Errorf("params = %v", out)
+	}
+}
+
+func TestBlockfrostOnlyEvaluateIs503(t *testing.T) {
+	ts := testServer(t, bfChain("http://unused"))
+	var out map[string]string
+	resp := postJSON(t, ts.URL+"/v1/chains/testnet/prime/evaluate", `{"tx":"84a100"}`, &out)
+	if resp.StatusCode != http.StatusServiceUnavailable || out["error"] != "evaluate requires an ogmios upstream" {
+		t.Fatalf("evaluate = %d %v", resp.StatusCode, out)
+	}
+}
+
 func TestEvmParams(t *testing.T) {
 	rpc := jsonrpcMock(t, map[string]string{
 		"eth_chainId":  `"result":"0x236e"`,
@@ -233,6 +413,33 @@ func TestSubmitCardanoViaSubmitURL(t *testing.T) {
 	}
 	if string(gotBody) != "\x84\xa1\x00" { // raw CBOR bytes, not hex text
 		t.Errorf("body = %x", gotBody)
+	}
+}
+
+// TestSubmitCBORResponseParsing covers both response shapes seen at raw-CBOR
+// submit endpoints: Blockfrost's JSON-quoted tx-hash string and a plain
+// unquoted hash (with trailing newline) from bare submit-api deployments.
+func TestSubmitCBORResponseParsing(t *testing.T) {
+	cases := []struct {
+		name, response string
+	}{
+		{"blockfrost json string", "\"beef03\""},
+		{"plain text with newline", "beef03\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			submit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(tc.response))
+			}))
+			defer submit.Close()
+			ts := testServer(t, chainCfg("prime", config.ChainConfig{Kind: config.KindCardano, SubmitURL: submit.URL}))
+
+			var out map[string]string
+			resp := postJSON(t, ts.URL+"/v1/chains/testnet/prime/submit", `{"tx":"84a100"}`, &out)
+			if resp.StatusCode != http.StatusOK || out["txHash"] != "beef03" {
+				t.Fatalf("submit = %d %v", resp.StatusCode, out)
+			}
+		})
 	}
 }
 

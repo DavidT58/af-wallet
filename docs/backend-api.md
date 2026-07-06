@@ -12,32 +12,56 @@ unless noted — they exceed float64/JS-number range.
 
 ## Chain data — `/v1/chains/{network}/{chain}/...`
 
+**Blockfrost-only mode** (cardano-kind): when a chain has an empty `ogmios_url`
+but `indexer_kind: blockfrost` with `indexer_url` set (Prime testnet), `tip`,
+`balance`, `utxos` and `params` are served from the Blockfrost-compatible
+indexer instead of Ogmios; `evaluate` → 503
+`{"error":"evaluate requires an ogmios upstream"}`. Response shapes are
+identical except where noted below. Blockfrost 404s for a never-used address —
+that maps to an empty balance / empty utxo list (200), never an error.
+
 - `GET .../tip`
   → `{chain, network, height, hash?}` (height = absolute slot for cardano-kind, block number for evm-kind)
+  - blockfrost-only mode: `GET {indexer_url}/blocks/latest`; height = `slot`, hash = `hash`.
 
 - `GET .../address/{address}/balance`
   - cardano-kind: aggregate the address's UTxOs via Ogmios `queryLedgerState/utxo` `{"params":{"addresses":[addr]}}` →
     `{"native":"<lovelace>", "assets":[{"unit":"<policyHex>.<assetNameHex>","quantity":"..."}]}`
+  - blockfrost-only mode: flatten `GET {indexer_url}/addresses/{addr}` `amount[]`;
+    unit `lovelace` → native, otherwise Blockfrost's concatenated `<policyHex><assetNameHex>`
+    unit is split into `<policyHex>.<assetNameHex>` (policy = first 56 hex chars).
+    Upstream 404 (never-used address) → `{"native":"0","assets":[]}`.
   - evm-kind: `eth_getBalance(addr, "latest")` → `{"native":"<wei>", "assets":[]}`
 
 - `GET .../address/{address}/utxos` (cardano-kind only; 400 for evm)
   → `[{"txHash","index","address","value":{"native":"...","assets":[...]},"datumHash"?,"datum"?,"scriptRef"?}]`
   (map Ogmios utxo response; keep field names exactly as here)
+  - blockfrost-only mode: page through `GET {indexer_url}/addresses/{addr}/utxos?page=N&count=100`;
+    `tx_hash`→txHash, `output_index`→index, `amount[]`→value (same unit conversion as balance),
+    `data_hash`→datumHash, `inline_datum`→datum, `reference_script_hash`→scriptRef.
+    NOTE: scriptRef is then the reference script **hash** (a JSON string), not the
+    full `{language,cbor}` script object Ogmios returns. Upstream 404 → `[]`.
 
 - `GET .../params`
   - cardano-kind: proxy Ogmios `queryLedgerState/protocolParameters`, return the Ogmios
     `result` object **verbatim** under `{"cardano": <result>}` (the client's Lucid provider maps it)
+  - blockfrost-only mode: `GET {indexer_url}/epochs/latest/parameters` returned
+    **verbatim** under `{"cardanoBf": <result>}` — a different key because the shape
+    is Blockfrost's (snake_case), not Ogmios'; the client picks its mapping by key.
   - evm-kind: `{"evm":{"chainId":<num>,"gasPrice":"<wei>"}}` via `eth_chainId` + `eth_gasPrice`
 
 - `POST .../submit` body `{"tx":"<hex>"}`
   - cardano-kind: if `submit_url` configured, POST raw CBOR bytes (`application/cbor`);
     otherwise Ogmios `submitTransaction` `{"params":{"transaction":{"cbor":"<hex>"}}}`.
-    → `{"txHash":"..."}` (from upstream response)
+    → `{"txHash":"..."}` (from upstream response; the `submit_url` path accepts both a
+    JSON-quoted tx-hash string — Blockfrost `/tx/submit`, cardano-submit-api — and a
+    plain unquoted hash)
   - evm-kind: `eth_sendRawTransaction` → `{"txHash":"0x..."}`
 
 - `POST .../evaluate` (cardano-kind only) body `{"tx":"<hex>"}`
   → proxy Ogmios `evaluateTransaction` `{"params":{"transaction":{"cbor":"<hex>"}}}`, return the
-  JSON-RPC `result` verbatim.
+  JSON-RPC `result` verbatim. No `ogmios_url` configured → 503
+  `{"error":"evaluate requires an ogmios upstream"}`.
 
 - `GET .../tx/{hash}`
   → `{"found":bool, "height"?:num, "timestamp"?:num}`
@@ -90,4 +114,7 @@ Known upstream values:
 - vector testnet: indexer koios `https://koios.vector.testnet.apexfusion.org`
 - nexus explorers: `https://explorer.nexus.{mainnet,testnet}.apexfusion.org/api` (etherscan-v1 style, verified)
 - base explorers (Blockscout, keyless): `https://base.blockscout.com/api`, `https://base-sepolia.blockscout.com/api`
-- prime: all upstreams still unknown — leave empty (endpoints must degrade to 503/501 cleanly)
+- prime testnet: no public Ogmios — blockfrost-only mode with indexer
+  `https://blockfrost.prime.testnet.apexfusion.org` and submit
+  `https://blockfrost.prime.testnet.apexfusion.org/tx/submit` (raw CBOR POST)
+- prime mainnet: all upstreams still unknown — leave empty (endpoints must degrade to 503/501 cleanly)

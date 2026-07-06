@@ -49,6 +49,17 @@ func (s *Server) cardanoIndexer(cc config.ChainConfig) (upstream.CardanoIndexer,
 	return &upstream.Blockfrost{URL: cc.IndexerURL, Client: s.client}, nil
 }
 
+// bfFallback returns the Blockfrost adapter for cardano chains that have no
+// Ogmios upstream but a Blockfrost-compatible indexer ("blockfrost-only
+// mode", e.g. Prime testnet). tip/balance/utxos/params are then served from
+// the indexer instead of Ogmios.
+func (s *Server) bfFallback(cc config.ChainConfig) (*upstream.Blockfrost, bool) {
+	if cc.OgmiosURL != "" || cc.IndexerURL == "" || cc.IndexerKind == config.IndexerKoios {
+		return nil, false
+	}
+	return &upstream.Blockfrost{URL: cc.IndexerURL, Client: s.client}, true
+}
+
 // badRequestError marks upstream-layer failures caused by the client's data.
 type badRequestError struct{ msg string }
 
@@ -95,6 +106,10 @@ func (s *Server) handleTip(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tip(cc config.ChainConfig) (tipResponse, error) {
 	if cc.Kind == config.KindCardano {
+		if bf, ok := s.bfFallback(cc); ok {
+			slot, hash, err := bf.Tip()
+			return tipResponse{Height: slot, Hash: hash}, err
+		}
 		og, err := s.ogmios(cc)
 		if err != nil {
 			return tipResponse{}, err
@@ -129,6 +144,9 @@ func (s *Server) handleBalance(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) balance(cc config.ChainConfig, addr string) (upstream.Value, error) {
 	if cc.Kind == config.KindCardano {
+		if bf, ok := s.bfFallback(cc); ok {
+			return bf.AddressBalance(addr)
+		}
 		og, err := s.ogmios(cc)
 		if err != nil {
 			return upstream.Value{}, err
@@ -167,10 +185,15 @@ func (s *Server) handleUTXOs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "utxos are only available on cardano-kind chains")
 		return
 	}
-	og, err := s.ogmios(cc)
 	var utxos []upstream.UTXO
-	if err == nil {
-		utxos, err = og.UTXOs([]string{r.PathValue("address")})
+	var err error
+	if bf, ok := s.bfFallback(cc); ok {
+		utxos, err = bf.AddressUTXOs(r.PathValue("address"))
+	} else {
+		var og *upstream.Ogmios
+		if og, err = s.ogmios(cc); err == nil {
+			utxos, err = og.UTXOs([]string{r.PathValue("address")})
+		}
 	}
 	if err != nil {
 		writeUpstreamError(w, err)
@@ -185,16 +208,26 @@ func (s *Server) handleParams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cc.Kind == config.KindCardano {
-		og, err := s.ogmios(cc)
+		// Ogmios params ship under "cardano", Blockfrost params (verbatim
+		// /epochs/latest/parameters) under "cardanoBf" — different shapes,
+		// so the client picks its mapping by key.
+		key := "cardano"
 		var params json.RawMessage
-		if err == nil {
-			params, err = og.ProtocolParameters()
+		var err error
+		if bf, ok := s.bfFallback(cc); ok {
+			key = "cardanoBf"
+			params, err = bf.LatestParameters()
+		} else {
+			var og *upstream.Ogmios
+			if og, err = s.ogmios(cc); err == nil {
+				params, err = og.ProtocolParameters()
+			}
 		}
 		if err != nil {
 			writeUpstreamError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"cardano": params})
+		writeJSON(w, http.StatusOK, map[string]json.RawMessage{key: params})
 		return
 	}
 	params, err := s.evmParams(cc)
@@ -312,6 +345,11 @@ func (s *Server) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 	}
 	if cc.Kind != config.KindCardano {
 		writeError(w, http.StatusBadRequest, "evaluate is only available on cardano-kind chains")
+		return
+	}
+	if cc.OgmiosURL == "" {
+		// A Blockfrost-compatible indexer cannot evaluate script budgets.
+		writeError(w, http.StatusServiceUnavailable, "evaluate requires an ogmios upstream")
 		return
 	}
 	tx, ok := readTxBody(w, r)

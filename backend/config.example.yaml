@@ -25,10 +25,13 @@ networks:
     chains:
       prime:
         kind: cardano
-        # TODO(verify): Prime testnet Ogmios/indexer/submit URLs
-        ogmios_url: ""
-        indexer_url: ""
-        submit_url: ""
+        # Plain HTTP on the raw Ogmios port (not proxied via Cloudflare).
+        # Clearing this falls back to blockfrost-only mode (balance/utxos/
+        # params via the indexer; evaluate unavailable).
+        ogmios_url: "http://ogmios.prime.testnet.apexfusion.org:1337"
+        indexer_kind: blockfrost
+        indexer_url: "https://blockfrost.prime.testnet.apexfusion.org"
+        submit_url: "https://blockfrost.prime.testnet.apexfusion.org/tx/submit"
       vector:
         kind: cardano
         ogmios_url: "https://ogmios.vector.testnet.apexfusion.org"
