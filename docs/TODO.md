@@ -19,16 +19,17 @@ Living checklist. Phases follow the approved architecture plan (2026-07-05).
 
 - [ ] Prime endpoints: Ogmios / indexer / submit URLs, mainnet + testnet (`ogmios.prime.*` doesn't resolve publicly) — until then Prime shows "not configured"
 - [ ] Confirm Prime address prefix is `addr1` (assumed; affects derivation display only)
-- [ ] Skyline **testnet** Web API base URL (mainnet = `https://web-api.mainnet.skylinebridge.tech`, verified)
-- [ ] bAP3X ERC-20 contract address on Base (token display + bridge UX)
+- [x] ~~Skyline testnet Web API~~ — `https://partner-web-api-skyline.testnet.ethernal.work` (current generation, reactor+skyline modes; from David's pointer to skyline.testnet.ethernal.work/app). LayerZero legs are mainnet-only for now.
+- [x] ~~bAP3X on Base~~ — the OFT contract IS the ERC-20 (`token()` = self): `0x9208d82F121806A34a39bB90733b4C5c54F3993e`
 - [ ] Product name/branding decision (currently "Apex Fusion Wallet") + icon set (extension icons, PWA manifest icons)
 
 ## Phase 2 — bridging (the MVP point)
 
-- [~] Full integration spec (`docs/bridge-integration-spec.md`): all Skyline docs pages, EVM-source initiation mechanism, testnet API hunt, LayerZero OFT ABI + viem call shapes (background research agent)
-- [ ] Reactor-mode flows from UTxO chains (Prime/Vector → anywhere): `getCardanoTxFee` quote → `createCardano` unsigned tx → **sign externally-built CBOR** (CML witness-set path, not `newTx()`) → submit → `bridgingTransactionSubmitted`
-- [ ] Nexus-source flows: confirm how the Web API initiates EVM-source bridging (Gateway contract call vs API-built tx) and implement
-- [ ] EVM↔EVM legs via LayerZero OFT `0x9208d82F121806A34a39bB90733b4C5c54F3993e` (eids: nexus 30384, base 30184, bsc 30102): `quoteSend` + `send` via viem
+- [x] Full integration spec: `docs/bridge-integration-spec.md` — live-verified DTOs (GitBook lags the API: `tokenID` not `isNativeToken`), route matrix (8/12 routes single-hop; all base↔prime/vector routes are TWO hops), fees verified live, 9 open questions with resolving experiments
+- [ ] Reactor-mode flows from UTxO chains (Prime/Vector → anywhere): `getCardanoTxFee` quote → `createCardano` unsigned tx → **sign externally-built CBOR** (CML witness-set path, not `newTx()`) → submit → `bridgingTransactionSubmitted` (+ `...Activated` after confirmation)
+- [ ] Nexus-source flows (mechanism SOLVED): `POST /transaction/createEth` → `{approvalTx?, bridgingTx.ethTx}`; Gateway contract `0x682388D557B3a662706FC5CEbe073F2BFD14F105` `withdraw(uint8, (string,uint256)[], uint256)`, `msg.value = amount + bridgingFee`; wallet fills nonce/gas, signs, submits, registers
+- [ ] EVM↔EVM legs via LayerZero OFT `0x9208d82F121806A34a39bB90733b4C5c54F3993e` (eids: nexus 30384, base 30184, bsc 30102): `quoteSend`+`send` (verified ABI in spec); Nexus side is a native adapter (`value = amountLD + nativeFee`); sharedDecimals 6 ⇒ guard 1e12-wei dust truncation
+- [ ] Testnet bridge E2E against `partner-web-api-skyline.testnet.ethernal.work` (current-gen API — legacy-payload mode likely unnecessary; confirm DTO parity with mainnet)
 - [ ] Bridge UI: route picker (respect `/settings` direction config + min amounts: ~1 APEX reactor, 4 external), fee preview, confirm, progress timeline over the 8 statuses, bridge history
 - [ ] Extension: `chrome.alarms` status polling + notification on ExecutedOnDestination / failure
 - [ ] Testnet E2E bridge run (blocked on testnet API URL), then mainnet flip + small-amount real-funds test

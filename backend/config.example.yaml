@@ -19,9 +19,9 @@ prices:
 
 networks:
   testnet:
-    # TODO(verify): Skyline testnet Web API base URL — not discoverable
-    # from the public bundle.
-    skyline_url: ""
+    # Current-generation Skyline testnet API (both reactor+skyline modes;
+    # layerZeroChains empty on testnet). From skyline.testnet.ethernal.work/app.
+    skyline_url: "https://partner-web-api-skyline.testnet.ethernal.work"
     chains:
       prime:
         kind: cardano
