@@ -101,7 +101,7 @@ Vite). Create a Pages project connected to the Git repo with:
 | Root directory | `/` (repo root — required for the workspace) |
 | Build command | see below |
 | Build output directory | `apps/web/dist` |
-| Environment variable | `NODE_VERSION=22` |
+| Environment variables | `NODE_VERSION=22`, `VITE_BACKEND_URL=https://wallet-api.apexfusion.org` |
 
 Build command (runs in Cloudflare's CI environment — do **not** run this on the
 NixOS box, where node/pnpm would need `nix-shell` wrapping):
@@ -120,12 +120,11 @@ pnpm install --frozen-lockfile && pnpm --filter @af-wallet/web build && printf '
   (Cloudflare creates the proxied CNAME for you when the zone is on the same
   account).
 
-**Backend URL caveat:** `apps/web/src/App.tsx` currently defaults the backend
-URL to `http://localhost:8080` (overridable via the `afw.backendUrl`
-localStorage key). Before the Pages deploy is genuinely production-ready, the
-app needs to default to `https://wallet-api.apexfusion.org` (e.g. via a
-`VITE_BACKEND_URL` build-time variable set in the Pages project). That is an
-app change, out of scope for this deploy kit.
+**Backend URL:** the app's *default* backend URL resolves at build/boot time as
+`VITE_BACKEND_URL` (build-time env, set it in the Pages project as above) →
+`afw.backendUrl` localStorage key → `http://localhost:8080`. This is only the
+default: once a user saves a backend URL in Settings, that persisted value wins
+on subsequent loads. Changing `VITE_BACKEND_URL` requires a rebuild/redeploy.
 
 ## Files in this directory
 
